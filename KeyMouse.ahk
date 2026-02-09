@@ -2,80 +2,108 @@
 #SingleInstance Force
 
 ; ================= 配置区 =================
-BaseSpeed := 7      ; 初始速度（稍微调快了点，起步更利索）
-MaxSpeed := 20      ; 最高速度
-Acceleration := 1.02 ; 加速倍率
+BaseSpeed := 6
+MaxSpeed := 18
+AddSpeed := 0.4
+
+WheelBase := 1
+WheelMax := 6
+WheelAdd := 0.1
+global IsToggleMode := false
 ; ==========================================
 
 global currentSpeed := BaseSpeed
+global currentWheelSpeed := WheelBase
+
+; --- 模式切换 (Tab + Q) ---
+#HotIf GetKeyState("Tab", "P")
+$q:: {
+    global IsToggleMode := !IsToggleMode
+    if IsToggleMode {
+        SoundBeep 750, 200
+        SetTimer(WatchDirection, 10)
+    } else {
+        SoundBeep 500, 200
+        if !GetKeyState("Tab", "P")
+            SetTimer(WatchDirection, 0)
+    }
+}
+#HotIf
 
 ; --- 核心控制逻辑 ---
+#HotIf IsToggleMode || GetKeyState("Tab", "P")
+; 点击映射
+*NumpadDiv:: Click "Left"
+*NumpadMult:: Click "Right"
+*NumpadDot:: Click "Middle"
+*Numpad0:: Click "Left"
+*NumpadAdd:: Click "Right"
 
-; 只有当按住 Tab 时，激活小键盘的鼠标映射
-#HotIf GetKeyState("Tab", "P")
-; 屏蔽并重新映射点击键
-*NumpadDiv:: Click "Left"    ; [/] 左键
-*NumpadMult:: Click "Right"   ; [*] 右键
-*NumpadDot:: Click "Middle"  ; [.] 中键
-*Numpad7:: Click "WheelUp"
-*Numpad9:: Click "WheelDown"
-*Numpad0:: Click "Left"    ; [0] 也可以左键，方便大拇指
-*NumpadAdd:: Click "Right"   ; [+] 也可以右键
-*NumpadEnter:: Click "Left"
+; 滚轮映射 (1/3/7/9) - 已经分配功能的按键不需要再单独 return
+*Numpad7:: ScrollWheel("WheelUp")
+*Numpad9:: ScrollWheel("WheelDown")
+*Numpad1:: ScrollWheel("WheelLeft")
+*Numpad3:: ScrollWheel("WheelRight")
 
-; 屏蔽移动键本身的输入，防止移动时打出一串数字
+; 屏蔽移动键本身的输入
 *Numpad8:: return
 *Numpad5:: return
 *Numpad4:: return
 *Numpad6:: return
 #HotIf
 
-; --- 鼠标移动循环 ---
+; --- 滚轮加速函数 ---
+ScrollWheel(direction) {
+    global currentWheelSpeed
+    ; 修正为 Integer()
+    loop Integer(currentWheelSpeed) {
+        Click direction
+    }
+    if (currentWheelSpeed < WheelMax)
+        currentWheelSpeed += WheelAdd
+}
 
+; --- 监听触发器 ---
 $Tab:: {
-    ; 开启方向监测循环
-    SetTimer(WatchDirection, 10)
-
-    ; 等待 Tab 松开
+    if !IsToggleMode
+        SetTimer(WatchDirection, 10)
     KeyWait "Tab"
-
-    ; 停止循环并重置速度
-    SetTimer(WatchDirection, 0)
+    if !IsToggleMode
+        SetTimer(WatchDirection, 0)
     global currentSpeed := BaseSpeed
-
-    ; 如果只是轻点了一下 Tab，依然发送 Tab 原有功能（比如激活菜单）
+    global currentWheelSpeed := WheelBase
     if (A_PriorKey = "Tab") {
         Send "{Tab}"
     }
 }
 
 WatchDirection() {
-    global currentSpeed
-    dx := 0
-    dy := 0
+    global currentSpeed, currentWheelSpeed
+    dx := 0, dy := 0
 
-    ; 只有按住 Tab 时才检测方向键
-    if GetKeyState("Tab", "P") {
-        up := GetKeyState("Numpad8", "P") ? 1 : 0
-        down := GetKeyState("Numpad5", "P") ? 1 : 0
-        left := GetKeyState("Numpad4", "P") ? 1 : 0
-        right := GetKeyState("Numpad6", "P") ? 1 : 0
+    if (IsToggleMode || GetKeyState("Tab", "P")) {
+        u := GetKeyState("Numpad8", "P") ? 1 : 0
+        d := GetKeyState("Numpad5", "P") ? 1 : 0
+        l := GetKeyState("Numpad4", "P") ? 1 : 0
+        r := GetKeyState("Numpad6", "P") ? 1 : 0
 
-        dx := right - left
-        dy := down - up
+        dx := r - l
+        dy := d - u
 
         if (dx != 0 || dy != 0) {
-            moveX := dx * currentSpeed
-            moveY := dy * currentSpeed
-
-            ; 调用系统底层移动
+            vd := (dx != 0 && dy != 0) ? 0.7071 : 1
+            moveX := dx * currentSpeed * vd
+            moveY := dy * currentSpeed * vd
             DllCall("mouse_event", "UInt", 0x0001, "Int", moveX, "Int", moveY, "UInt", 0, "Ptr", 0)
-
-            ; 丝滑加速
             if (currentSpeed < MaxSpeed)
-                currentSpeed *= Acceleration
+                currentSpeed += AddSpeed
         } else {
             currentSpeed := BaseSpeed
         }
+
+        ; 如果没按滚轮键，重置滚轮速度
+        if !GetKeyState("Numpad7", "P") && !GetKeyState("Numpad9", "P") && !GetKeyState("Numpad1", "P") && !GetKeyState(
+            "Numpad3", "P")
+            currentWheelSpeed := WheelBase
     }
 }
